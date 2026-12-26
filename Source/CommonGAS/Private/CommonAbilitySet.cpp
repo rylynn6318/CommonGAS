@@ -97,6 +97,16 @@ void UCommonAbilitySet::GiveToAbilitySystem(UAbilitySystemComponent* AbilitySyst
 			continue;
 		}
 
+		// Match GAS attribute lookup. Only the grant that creates a set may remove it.
+		const bool bAlreadyRegistered = AbilitySystemComponent->GetSpawnedAttributes().ContainsByPredicate([&SetToGrant](const UAttributeSet* ExistingSet)
+		{
+			return IsValid(ExistingSet) && ExistingSet->IsA(SetToGrant.AttributeSet);
+		});
+		if (bAlreadyRegistered)
+		{
+			continue;
+		}
+
 		UAttributeSet* NewSet = NewObject<UAttributeSet>(AbilitySystemComponent->GetOwner(), SetToGrant.AttributeSet);
 		AbilitySystemComponent->AddAttributeSetSubobject(NewSet);
 

@@ -106,6 +106,10 @@ class COMMONGAS_API UCommonAbilitySet : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
 
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+	friend struct FCommonAbilitySetTestAccess;
+#endif
+
 public:
 	UCommonAbilitySet(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
