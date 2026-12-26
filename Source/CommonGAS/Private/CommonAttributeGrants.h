@@ -4,22 +4,26 @@
 
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/ObjectKey.h"
+
 #include "CommonAttributeGrants.generated.h"
 
 class UAttributeSet;
 
-/** Only sets created by temporary grants are tracked. Keys do not retain a destroyed actor. */
+/** Tracks temporary attribute sets without keeping them or their owners alive. */
 UCLASS()
 class UCommonAttributeGrants final : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	bool IsTemporary(const UAttributeSet* Set) const;
-	void Retain(UAttributeSet* Set, FGuid Grant);
-	void MakePermanent(UAttributeSet* Set);
-	bool Release(UAttributeSet* Set, FGuid Grant);
+	bool IsTemporary(const UAttributeSet* AttributeSet) const;
+	void Retain(const UAttributeSet* AttributeSet, const FGuid& GrantId);
+	void MakePermanent(const UAttributeSet* AttributeSet);
+
+	/** Returns true only when this grant was the last temporary owner. */
+	bool Release(const UAttributeSet* AttributeSet, const FGuid& GrantId);
 
 private:
-	TMap<FObjectKey, TSet<FGuid>> Owners;
+	using FGrantMap = TMap<FObjectKey, TSet<FGuid>>;
+	FGrantMap GrantIdsByAttributeSet;
 };

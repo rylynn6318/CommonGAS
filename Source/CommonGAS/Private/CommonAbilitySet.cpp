@@ -27,15 +27,25 @@ void FCommonAbilitySet_GrantedHandles::AddGameplayEffectHandle(const FActiveGame
 	}
 }
 
-void FCommonAbilitySet_GrantedHandles::AddAttributeSet(UAttributeSet* Set)
+void FCommonAbilitySet_GrantedHandles::AddAttributeSet(UAttributeSet* AttributeSet)
 {
-	if (!IsValid(Set) || GrantedAttributeSets.Contains(Set)) return;
-	if (auto* Registry = UWorld::GetSubsystem<UCommonAttributeGrants>(Set->GetWorld()); IsValid(Registry))
+	if (!IsValid(AttributeSet) || GrantedAttributeSets.Contains(AttributeSet))
 	{
-		if (!AttributeGrantId.IsValid()) AttributeGrantId = FGuid::NewGuid();
-		Registry->Retain(Set, AttributeGrantId);
+		return;
 	}
-	GrantedAttributeSets.Add(Set);
+
+	UCommonAttributeGrants* AttributeGrants = UWorld::GetSubsystem<UCommonAttributeGrants>(AttributeSet->GetWorld());
+	if (IsValid(AttributeGrants))
+	{
+		if (!AttributeGrantId.IsValid())
+		{
+			AttributeGrantId = FGuid::NewGuid();
+		}
+
+		AttributeGrants->Retain(AttributeSet, AttributeGrantId);
+	}
+
+	GrantedAttributeSets.Add(AttributeSet);
 }
 
 void FCommonAbilitySet_GrantedHandles::TakeFromAbilitySystem(UAbilitySystemComponent* AbilitySystemComponent)
@@ -62,14 +72,22 @@ void FCommonAbilitySet_GrantedHandles::TakeFromAbilitySystem(UAbilitySystemCompo
 		}
 	}
 
-	auto* Registry = UWorld::GetSubsystem<UCommonAttributeGrants>(AbilitySystemComponent->GetWorld());
-	for (UAttributeSet* Set : GrantedAttributeSets)
+	UCommonAttributeGrants* AttributeGrants = UWorld::GetSubsystem<UCommonAttributeGrants>(AbilitySystemComponent->GetWorld());
+
+	for (UAttributeSet* AttributeSet : GrantedAttributeSets)
 	{
-		if (IsValid(Set) && AbilitySystemComponent->GetSpawnedAttributes().Contains(Set) &&
-			(!AttributeGrantId.IsValid() || (IsValid(Registry) && Registry->Release(Set, AttributeGrantId))))
+		if (!IsValid(AttributeSet) || !AbilitySystemComponent->GetSpawnedAttributes().Contains(AttributeSet))
 		{
-			AbilitySystemComponent->RemoveSpawnedAttribute(Set);
+			continue;
 		}
+
+		// A tracked set can only be removed by its last temporary grant.
+		if (AttributeGrantId.IsValid() && (!IsValid(AttributeGrants) || !AttributeGrants->Release(AttributeSet, AttributeGrantId)))
+		{
+			continue;
+		}
+
+		AbilitySystemComponent->RemoveSpawnedAttribute(AttributeSet);
 	}
 
 	AbilitySpecHandles.Reset();
@@ -101,19 +119,36 @@ void UCommonAbilitySet::GiveToAbilitySystem(UAbilitySystemComponent* AbilitySyst
 			continue;
 		}
 
-		// Match GAS attribute lookup, including derived sets. Never claim a pre-existing permanent set.
-		const auto* Existing = AbilitySystemComponent->GetSpawnedAttributes().FindByPredicate([&SetToGrant](const UAttributeSet* ExistingSet)
+		// Match GAS attribute lookup, including derived sets.
+		UAttributeSet* ExistingSet = nullptr;
+
+		for (UAttributeSet* AttributeSet : AbilitySystemComponent->GetSpawnedAttributes())
 		{
-			return IsValid(ExistingSet) && ExistingSet->IsA(SetToGrant.AttributeSet);
-		});
-		if (Existing)
-		{
-			auto* Registry = UWorld::GetSubsystem<UCommonAttributeGrants>(AbilitySystemComponent->GetWorld());
-			if (IsValid(Registry) && Registry->IsTemporary(*Existing))
+			if (IsValid(AttributeSet) && AttributeSet->IsA(SetToGrant.AttributeSet))
 			{
-				if (OutGrantedHandles) OutGrantedHandles->AddAttributeSet(*Existing);
-				else Registry->MakePermanent(*Existing);
+				ExistingSet = AttributeSet;
+				break;
 			}
+		}
+
+		if (IsValid(ExistingSet))
+		{
+			UCommonAttributeGrants* AttributeGrants = UWorld::GetSubsystem<UCommonAttributeGrants>(AbilitySystemComponent->GetWorld());
+			if (!IsValid(AttributeGrants) || !AttributeGrants->IsTemporary(ExistingSet))
+			{
+				// Never take ownership of a pre-existing permanent set.
+				continue;
+			}
+
+			if (OutGrantedHandles)
+			{
+				OutGrantedHandles->AddAttributeSet(ExistingSet);
+			}
+			else
+			{
+				AttributeGrants->MakePermanent(ExistingSet);
+			}
+
 			continue;
 		}
 

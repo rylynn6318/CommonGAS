@@ -80,7 +80,7 @@ struct COMMONGAS_API FCommonAbilitySet_GrantedHandles
 public:
 	void AddAbilitySpecHandle(const FGameplayAbilitySpecHandle& Handle);
 	void AddGameplayEffectHandle(const FActiveGameplayEffectHandle& Handle);
-	void AddAttributeSet(UAttributeSet* Set);
+	void AddAttributeSet(UAttributeSet* AttributeSet);
 
 	void TakeFromAbilitySystem(UAbilitySystemComponent* AbilitySystemComponent);
 
@@ -97,7 +97,7 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UAttributeSet>> GrantedAttributeSets;
 
-	// Copies of a handle batch must not release another grant's ownership.
+	// Copies share this identifier so the same grant can only be released once.
 	UPROPERTY(Transient)
 	FGuid AttributeGrantId;
 };
