@@ -4,7 +4,9 @@
 
 #include "Abilities/GameplayAbility.h"
 #include "AbilitySystemComponent.h"
+#include "CommonAttributeGrants.h"
 #include "CommonGAS.h"
+#include "Engine/World.h"
 #include "GameplayEffect.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonAbilitySet)
@@ -27,17 +29,18 @@ void FCommonAbilitySet_GrantedHandles::AddGameplayEffectHandle(const FActiveGame
 
 void FCommonAbilitySet_GrantedHandles::AddAttributeSet(UAttributeSet* Set)
 {
-	if (Set)
+	if (!IsValid(Set) || GrantedAttributeSets.Contains(Set)) return;
+	if (auto* Registry = UWorld::GetSubsystem<UCommonAttributeGrants>(Set->GetWorld()); IsValid(Registry))
 	{
-		GrantedAttributeSets.Add(Set);
+		if (!AttributeGrantId.IsValid()) AttributeGrantId = FGuid::NewGuid();
+		Registry->Retain(Set, AttributeGrantId);
 	}
+	GrantedAttributeSets.Add(Set);
 }
 
 void FCommonAbilitySet_GrantedHandles::TakeFromAbilitySystem(UAbilitySystemComponent* AbilitySystemComponent)
 {
-	check(AbilitySystemComponent);
-
-	if (!AbilitySystemComponent->IsOwnerActorAuthoritative())
+	if (!IsValid(AbilitySystemComponent) || !AbilitySystemComponent->IsOwnerActorAuthoritative())
 	{
 		// Must be authoritative to give or take ability sets.
 		return;
@@ -59,9 +62,11 @@ void FCommonAbilitySet_GrantedHandles::TakeFromAbilitySystem(UAbilitySystemCompo
 		}
 	}
 
+	auto* Registry = UWorld::GetSubsystem<UCommonAttributeGrants>(AbilitySystemComponent->GetWorld());
 	for (UAttributeSet* Set : GrantedAttributeSets)
 	{
-		if (Set)
+		if (IsValid(Set) && AbilitySystemComponent->GetSpawnedAttributes().Contains(Set) &&
+			(!AttributeGrantId.IsValid() || (IsValid(Registry) && Registry->Release(Set, AttributeGrantId))))
 		{
 			AbilitySystemComponent->RemoveSpawnedAttribute(Set);
 		}
@@ -70,6 +75,7 @@ void FCommonAbilitySet_GrantedHandles::TakeFromAbilitySystem(UAbilitySystemCompo
 	AbilitySpecHandles.Reset();
 	GameplayEffectHandles.Reset();
 	GrantedAttributeSets.Reset();
+	AttributeGrantId.Invalidate();
 }
 
 UCommonAbilitySet::UCommonAbilitySet(const FObjectInitializer& ObjectInitializer)
@@ -79,9 +85,7 @@ UCommonAbilitySet::UCommonAbilitySet(const FObjectInitializer& ObjectInitializer
 
 void UCommonAbilitySet::GiveToAbilitySystem(UAbilitySystemComponent* AbilitySystemComponent, FCommonAbilitySet_GrantedHandles* OutGrantedHandles, UObject* SourceObject) const
 {
-	check(AbilitySystemComponent);
-
-	if (!AbilitySystemComponent->IsOwnerActorAuthoritative())
+	if (!IsValid(AbilitySystemComponent) || !AbilitySystemComponent->IsOwnerActorAuthoritative())
 	{
 		// Must be authoritative to give or take ability sets.
 		return;
@@ -97,13 +101,19 @@ void UCommonAbilitySet::GiveToAbilitySystem(UAbilitySystemComponent* AbilitySyst
 			continue;
 		}
 
-		// Match GAS attribute lookup. Only the grant that creates a set may remove it.
-		const bool bAlreadyRegistered = AbilitySystemComponent->GetSpawnedAttributes().ContainsByPredicate([&SetToGrant](const UAttributeSet* ExistingSet)
+		// Match GAS attribute lookup, including derived sets. Never claim a pre-existing permanent set.
+		const auto* Existing = AbilitySystemComponent->GetSpawnedAttributes().FindByPredicate([&SetToGrant](const UAttributeSet* ExistingSet)
 		{
 			return IsValid(ExistingSet) && ExistingSet->IsA(SetToGrant.AttributeSet);
 		});
-		if (bAlreadyRegistered)
+		if (Existing)
 		{
+			auto* Registry = UWorld::GetSubsystem<UCommonAttributeGrants>(AbilitySystemComponent->GetWorld());
+			if (IsValid(Registry) && Registry->IsTemporary(*Existing))
+			{
+				if (OutGrantedHandles) OutGrantedHandles->AddAttributeSet(*Existing);
+				else Registry->MakePermanent(*Existing);
+			}
 			continue;
 		}
 

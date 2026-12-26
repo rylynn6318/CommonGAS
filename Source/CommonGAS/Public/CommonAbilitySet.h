@@ -96,6 +96,10 @@ protected:
 	// Pointers to granted attribute sets.
 	UPROPERTY()
 	TArray<TObjectPtr<UAttributeSet>> GrantedAttributeSets;
+
+	// Copies of a handle batch must not release another grant's ownership.
+	UPROPERTY(Transient)
+	FGuid AttributeGrantId;
 };
 
 /**
